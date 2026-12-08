@@ -8,7 +8,7 @@ import handlebars from 'handlebars';
 import path from 'path';
 import * as uuid from 'uuid';
 import yaml from 'js-yaml';
-import { Action, CustomAction, MessageAction, NoopAction } from './actions';
+import { Action, CustomAction, MessageAction, NoopAction, WorkflowAction } from './actions';
 import { parseTrigger, isTriggerFired, isScheduleTrigger } from './triggers';
 import type { Robot, TextMessage, LeaveMessage } from 'lisb-hubot';
 import type {
@@ -33,6 +33,8 @@ import {
   DefaultActionWith,
   isCustomAction,
   getCustomActionName,
+  isWorkflowAction,
+  WorkflowActionWith,
   WorkflowEvent,
   WorkflowEventType,
 } from './workflow';
@@ -216,7 +218,9 @@ export class WorkflowContext {
   }
 
   static create(workflow: Workflow, repository: Repository): WorkflowContext {
-    return new WorkflowContext(uuid.v4(), workflow, repository);
+    // 定義は、同じワークフローのすべての実行で共有している
+    // daab:workflow:load が steps に代入しても共有している定義が変わらないように、実行ごとに浅く複製する
+    return new WorkflowContext(uuid.v4(), { ...workflow }, repository);
   }
 
   static restore(obj: unknown, repository: Repository): WorkflowContext | undefined {
@@ -307,6 +311,9 @@ export class WorkflowContext {
     }
     if (isCustomAction(action)) {
       return new CustomAction(getCustomActionName(action), args, res);
+    }
+    if (isWorkflowAction(action)) {
+      return new WorkflowAction(action, wstep.with as WorkflowActionWith, this.workflow, this.stepIndex);
     }
     if (!action) {
       return new NoopAction(action, args);

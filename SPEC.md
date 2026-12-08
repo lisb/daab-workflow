@@ -352,6 +352,50 @@ with:
   to: "recipient_name"             # Optional: Target recipient
 ```
 
+### Built-in Workflow Actions
+
+Workflow actions operate on the running workflow.
+
+#### Load Steps (`daab:workflow:load`)
+Load steps from another file and insert them right after this step. The loaded steps are executed, and then the workflow continues to the step after the load step.
+```yaml
+- if: '{{ step1.response }}'                      # Optional: Load only when the condition is true
+  action: daab:workflow:load
+  with:
+    path: "./workflows/common/search-steps.yml"   # Required: File path (relative to the current working directory)
+  nowait: true                                    # Continue to the loaded steps without waiting
+```
+
+The loaded file must have `steps`:
+```yaml
+steps:
+  - id: search
+    action: custom:search
+  - action: daab:message:text
+    with:
+      text: "{{ search.response.text }}"
+```
+
+Behavior:
+- The file is read when the load step is executed. If `if` is false, nothing is loaded.
+- The loaded steps are inserted only into the running workflow. The workflow definition is not changed, so the next run starts without the loaded steps.
+- Loading is not a call. The loaded steps share step results (`id`) with the workflow: they can reference the results of the steps before the load step, and the steps after them can reference their results. Avoid duplicate `id`s.
+- `exitFlow` in a loaded step ends the whole workflow.
+- `nowait` of a loaded step follows its own value, or the `defaults` of the workflow that loads it.
+- Only `steps` is used from the loaded file. `version`, `name`, `on` and `defaults` are ignored, so a workflow file can also be loaded.
+- A loaded file can also use `daab:workflow:load`.
+- `path` is relative to the current working directory, the same as `path` of `daab:message:file`. Templates can be used in `path`.
+- The file is read every time the load step is executed, so changes to the loaded file are applied without restarting the bot (changes to workflow files still require a restart).
+- Put files that are only for loading in a subfolder (e.g. `common/`). Every `.yml`/`.yaml` file directly in the workflow directory is loaded as a workflow.
+- The load step follows the same rules as other actions for `nowait`, `exitFlow` and `id`. Set `nowait: true` (or `defaults.nowait: true`) to continue to the loaded steps without waiting. If `id` is set, the response is `{ path, count }`, where `count` is the number of loaded steps.
+
+Errors (the error is logged and the workflow ends, the same as errors of other actions):
+- `path` is missing or empty
+- The file does not exist, or is not valid YAML
+- The file does not have a list of `steps` (a file with only a list of steps is also an error)
+- A step is not an object
+- The number of steps in one run exceeds 1000 (this stops endless loading, such as a file that loads itself)
+
 ### Custom Actions
 
 Custom actions extend workflow capabilities by implementing external Node.js modules:

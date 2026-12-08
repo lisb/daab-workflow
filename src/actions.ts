@@ -3,6 +3,8 @@
 // This software is released under the MIT License.
 // https://opensource.org/licenses/MIT
 
+import fs from 'fs';
+import yaml from 'js-yaml';
 import type { Robot } from 'lisb-hubot';
 import type { Direct, Response, SendableContent } from 'hubot-direct';
 import type { Talk, User } from 'hubot-direct/types/direct-js';
@@ -18,6 +20,11 @@ import {
   isDaabMessageTaskArgs,
   isDaabMessageFileArgs,
   isDaabMessageFilesArgs,
+  Workflow,
+  WorkflowStep,
+  WorkflowActionName,
+  WorkflowActionType,
+  WorkflowActionWith,
 } from './workflow';
 
 export class ActionResponse {
@@ -142,4 +149,64 @@ export class CustomAction implements Action {
   async execute(): Promise<ActionResponse | undefined> {
     return this.f(this.args, this.res);
   }
+}
+
+// 1回の実行のステップの数の上限
+//  daab:workflow:load の読み込みが循環して（a が b を、b が a を読み込む）、止まらなくなるのを防ぐ
+const MAX_STEPS = 1000;
+
+export class WorkflowAction implements Action {
+  constructor(
+    readonly action: WorkflowActionType,
+    readonly args: WorkflowActionWith,
+    // その実行の定義。WorkflowContext.create で浅く複製したものなので、steps に代入しても共有している定義は変わらない
+    readonly workflow: Workflow,
+    // 今のステップの位置
+    readonly stepIndex: number
+  ) {}
+
+  async execute(): Promise<ActionResponse | undefined> {
+    switch (this.action) {
+      case WorkflowActionName.Load:
+        return this.load();
+    }
+  }
+
+  // daab:workflow:load：ファイルのステップを、今のステップの直後に挿入する
+  private load(): ActionResponse {
+    const loaded = readSteps(this.args.path);
+    const steps = this.workflow.steps;
+    const inserted = [...steps.slice(0, this.stepIndex + 1), ...loaded, ...steps.slice(this.stepIndex + 1)];
+    if (inserted.length > MAX_STEPS) {
+      throw new Error(`daab:workflow:load: too many steps (more than ${MAX_STEPS}): ${this.args.path}`);
+    }
+    this.workflow.steps = inserted;
+    return new ActionResponse({ path: this.args.path, count: loaded.length });
+  }
+}
+
+// daab:workflow:load で読み込むファイルを読み、ステップの配列を返す
+//  パスは、実行時のカレントディレクトリからの相対パス（daab:message:file の path と同じ）
+//  steps 以外のキー（version・name・on・defaults）は使わない
+function readSteps(filePath: unknown): WorkflowStep[] {
+  if (typeof filePath !== 'string' || !filePath) {
+    throw new Error('daab:workflow:load: "path" must be a file path');
+  }
+
+  let doc: any;
+  try {
+    doc = yaml.load(fs.readFileSync(filePath, 'utf8'));
+  } catch (e) {
+    throw new Error(`daab:workflow:load: failed to load ${filePath}: ${(e as Error).message}`);
+  }
+
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc) || !Array.isArray(doc.steps)) {
+    throw new Error(`daab:workflow:load: "steps" must be a list of steps: ${filePath}`);
+  }
+  doc.steps.forEach((step: unknown, i: number) => {
+    if (typeof step !== 'object' || step === null || Array.isArray(step)) {
+      throw new Error(`daab:workflow:load: steps[${i}] must be an object: ${filePath}`);
+    }
+  });
+  return doc.steps as WorkflowStep[];
 }

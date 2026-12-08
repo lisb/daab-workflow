@@ -71,6 +71,16 @@ export function getCustomActionName(s: string): string {
   return s.substring('custom:'.length);
 }
 
+// 実行中のワークフローを操作するアクション
+export const WorkflowActionName = {
+  Load: 'daab:workflow:load',
+} as const;
+export type WorkflowActionType = typeof WorkflowActionName[keyof typeof WorkflowActionName];
+
+export function isWorkflowAction(s: string): s is WorkflowActionType {
+  return !!s && Object.values(WorkflowActionName).some((a) => a === s);
+}
+
 export type DefaultActionWith =
   | DaabMessageTextWith
   | DaabMessageFileWith
@@ -113,6 +123,12 @@ interface DaabMessageYesNoWith {
 interface DaabMessageTaskWith {
   title: string;
   to: string | undefined;
+}
+
+export type WorkflowActionWith = DaabWorkflowLoadWith;
+
+interface DaabWorkflowLoadWith {
+  path: string;
 }
 
 export function isDaabMessageTextArgs(
